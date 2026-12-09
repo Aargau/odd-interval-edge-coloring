@@ -1,0 +1,390 @@
+\pdfoutput=1
+\documentclass[11pt]{amsart}
+
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage[margin=1in]{geometry}
+\usepackage{amsmath,amssymb,amsthm,mathtools}
+\usepackage{booktabs}
+\usepackage{array}
+\usepackage{enumitem}
+\usepackage{xurl}
+\usepackage{hyperref}
+\usepackage{microtype}
+
+\hypersetup{
+  colorlinks=true,
+  linkcolor=blue,
+  citecolor=blue,
+  urlcolor=blue
+}
+
+\newtheorem{theorem}{Theorem}[section]
+\newtheorem{lemma}[theorem]{Lemma}
+\newtheorem{corollary}[theorem]{Corollary}
+\newtheorem{proposition}[theorem]{Proposition}
+\theoremstyle{definition}
+\newtheorem{definition}[theorem]{Definition}
+\theoremstyle{remark}
+\newtheorem{remark}[theorem]{Remark}
+
+\newcommand{\R}{\mathbb{R}}
+\newcommand{\Q}{\mathbb{Q}}
+\newcommand{\Z}{\mathbb{Z}}
+\newcommand{\N}{\mathbb{N}}
+\newcommand{\Tak}{\mathcal{T}}
+\newcommand{\dist}{\operatorname{dist}}
+\newcommand{\tail}{\operatorname{tail}}
+\newcommand{\sgn}{\operatorname{sgn}}
+
+\title[Odd-Order Maximum Spans of Interval Edge-Colorings]{Exact Odd-Order Maximum Spans of Interval Edge-Colorings: An Infinite Obstruction Family, Complete Classification through $n = 36$, and Lean~4 Verification}
+
+\author{Justin Bronder}
+\address{Corabo Inc., San Jose, CA, USA}
+\email{justin@bronder.dev}
+\thanks{ORCID: \href{https://orcid.org/0009-0006-0452-8314}{0009-0006-0452-8314}.}
+\date{December 9, 2026}
+\subjclass[2020]{05C15, 05C35, 68V20, 26A27}
+\keywords{Interval edge-coloring, maximum span, Takagi function, extremal graph theory, Lean 4 formal verification}
+
+\begin{document}
+
+\begin{abstract}
+An \emph{interval $w$-coloring} of a finite simple graph $G$ is a proper edge-coloring using every color in $\{1, \dots, w\}$ at least once such that the colors incident to each nonisolated vertex form a contiguous integer interval. Let $W(G)$ denote the maximum $w$ for which $G$ admits an interval $w$-coloring, and let $M(n) := \max_{|V(G)| = n} W(G)$ over $n$-vertex interval-colorable simple graphs with at least one edge. Using a discrete Takagi potential comparison, Lin (\texttt{arXiv:2612.05310}) recently proved the universal upper bound $W(G) \le W^*(n) := 2n - 2 - \lceil n\Tak(1/n)\rceil$ ($n \ge 2$), established $M(n) = W^*(n)$ for all even $n \ge 2$ and for odd $n \in \{2^j + 1, 3\cdot 2^j + 1\}$, proved $W^*(n) - 1 \le M(n) \le W^*(n)$ for all odd $n \ge 3$ together with the single sporadic failure $M(11) = 15 = W^*(11) - 1$, and posed the problem of characterizing which odd orders satisfy $M(n) = W^*(n)$ beginning at $n = 15$.
+
+We establish three main results on odd-order maximum spans. First, we prove that $n = 11$ belongs to an infinite obstruction family: for every integer $k \ge 2$ and $n = 3 \cdot 2^k - 1$ ($n = 11, 23, 47, 95, \dots$), $M(n) = W^*(n) - 1 = 6 \cdot 2^k - k - 7$ (Theorem~\ref{thm:family}). Second, we construct explicit interval $W^*(n)$-colorings for $n \in \{15, 19, 27, 29, 31, 35\}$---in particular $M(15) = 23 = W^*(15)$, resolving the first open odd order---and give exact zero-float branch-and-bound proofs of the non-family failures $M(21) = 34 = W^*(21) - 1$ and $M(45) = 81 = W^*(45) - 1$, completing the exact determination of $M(n)$ for every integer $2 \le n \le 36$ (Theorem~\ref{thm:small-orders}). Third, we prove a triple-split two-way detachment lemma yielding interval $(W(K_{2g}) + 2)$-colorings on $2g + 1$ vertices from multigraph $2$-factor packings (Theorem~\ref{thm:detachment}). All six simple-graph witnesses, the all-$k \ge 2$ infinite-family obstruction against the untruncated real Takagi series, and the $561$-node finite exclusions for $n = 21$ and $n = 45$ are formally verified in Lean~4 with zero \texttt{sorry}, zero \texttt{native\_decide}, and standard axioms only.
+\end{abstract}
+
+\maketitle
+
+\section{Introduction and Main Results}
+\label{sec:intro}
+
+Interval edge-colorings (also called consecutive edge-colorings) were introduced by Asratian and Kamalian~\cite{AsratianKamalian1987,AsratianKamalian1994} to model timetable scheduling without idle gaps. Given a finite simple graph $G = (V, E)$, an \emph{interval $w$-coloring} of $G$ is a proper edge-coloring $\varphi : E \to \{1, \dots, w\}$ that is surjective onto $\{1, \dots, w\}$ and has the property that for every nonisolated vertex $v \in V$, the set of colors $\{\varphi(e) : e \ni v\}$ is an integer interval $[a_v, b_v] \cap \Z$. For an interval-colorable graph $G$ with $E \ne \emptyset$, let $W(G)$ denote the largest integer $w$ for which $G$ admits an interval $w$-coloring, and for $n \ge 2$ define the extremal span
+\[
+  M(n) := \max\bigl\{W(G) : |V(G)| = n,\; E(G) \ne \emptyset,\; G \text{ interval-colorable}\bigr\}.
+\]
+Determining $M(n)$ and $W(K_{2m})$ is a longstanding problem dating back to Kamalian~\cite{Kamalian1990}; Giaro, Kubale, and Ma{\l}afiejski~\cite{GKM2001} proved the general upper bound $W(G) \le 2n - 4$ ($n \ge 3$), and Khachatrian and Petrosyan~\cite{KhachatrianPetrosyan2016} established $\lfloor 7g/2\rfloor - 3 \le W(K_{2g}) \le 4g - 7$ ($g \ge 9$); see Lin~\cite{Lin2026} for further historical context.
+
+In a recent paper, Lin~\cite{Lin2026} connected interval edge-coloring spans to the Takagi (blancmange) function
+\[
+  \Tak(x) := \sum_{j=0}^\infty 2^{-j} \dist(2^j x, \Z) \qquad (x \in \R),
+\]
+where $\dist(y, m\Z) := \min_{z \in \Z} |y - mz|$ for $m > 0$. Setting $V_n(x) := \frac{n}{2}\Tak(x/n)$,
+\[
+  D(n) := \bigl\lceil n \Tak(1/n) \bigr\rceil = q + \mathbf{1}_{\{3 \cdot 2^{q-2} < n < 2^q\}} \qquad (q := \lceil \log_2 n \rceil,\; n \ge 2),
+\]
+and $W^*(n) := 2n - 2 - D(n)$ (\cite[Lemma~3.6]{Lin2026}), Lin proved (\cite[Theorems~1.1 and~1.2, Proposition~11.2]{Lin2026}):
+\begin{itemize}[leftmargin=*,nosep]
+  \item $W(G) \le W^*(n)$ for every $n$-vertex simple graph $G$ ($n \ge 2$);
+  \item $M(n) = W(K_n) = W^*(n)$ for every even $n \ge 2$;
+  \item $W^*(n) - 1 \le M(n) \le W^*(n)$ for every odd $n \ge 3$, with $M(n) = W^*(n)$ whenever $n = 2^j + 1$ or $n = 3 \cdot 2^j + 1$ ($j \ge 1$), whereas $M(11) = 15 = W^*(11) - 1$.
+\end{itemize}
+In~\cite[Section~11]{Lin2026}, Lin posed as an explicit open direction: \emph{``Characterizing which odd orders satisfy $M(n) = W^*(n)$ (beginning at $n = 15$) \dots\ are natural directions for further work.''}
+
+Our first theorem shows that the sporadic failure $n = 11$ is the $k = 2$ member of an infinite dyadic obstruction family.
+
+\begin{theorem}[Infinite obstruction family]\label{thm:family}
+For every integer $k \ge 2$ and $n = 3 \cdot 2^k - 1$ ($n = 11, 23, 47, 95, 191, \dots$),
+\begin{equation}\label{eq:family}
+  M(n) = W^*(n) - 1 = 6 \cdot 2^k - k - 7.
+\end{equation}
+\end{theorem}
+
+Our second theorem resolves all remaining odd orders up to $n = 35$ (giving the complete exact table of $M(n)$ for every $2 \le n \le 36$) and exhibits two further odd obstructions outside the family $3 \cdot 2^k - 1$.
+
+\begin{theorem}[Exact classification through $n = 36$, plus $n = 45$]\label{thm:small-orders}
+\leavevmode
+\begin{enumerate}[label=(\arabic*),leftmargin=*]
+  \item For every $n \in \{15, 19, 27, 29, 31, 35\}$, there exists an $n$-vertex simple graph admitting an interval $W^*(n)$-coloring, so $M(n) = W^*(n)$ (in particular, $M(15) = 23 = W^*(15)$).
+  \item For $n = 21$ and $n = 45$, no $n$-vertex simple graph admits an interval $W^*(n)$-coloring, so $M(21) = 34 = W^*(21) - 1$ and $M(45) = 81 = W^*(45) - 1$.
+\end{enumerate}
+Consequently, $M(n)$ is completely determined for all integers $2 \le n \le 36$ (Table~\ref{tab:odd-orders}).
+\end{theorem}
+
+\begin{table}[ht]
+\centering
+\caption{Complete exact values of $M(n)$ for odd orders $3 \le n \le 35$, together with $n \in \{45, 47\}$.}\label{tab:odd-orders}
+\footnotesize
+\begin{tabular}{@{}rrrrl@{}}
+\toprule
+$n$ & $D(n)$ & $W^*(n)$ & $M(n)$ & Source / Mechanism \\
+\midrule
+$3, 5, 7, 9$ & $2, 3, 4, 4$ & $2, 5, 8, 12$ & $W^*(n)$ & Lin~\cite[Theorem~1.2]{Lin2026} ($2^j+1,\; 3\cdot 2^j+1$) \\
+$11$ & $4$ & $16$ & $15 = W^*(11) - 1$ & Lin~\cite[Prop.~11.2]{Lin2026}; Theorem~\ref{thm:family} ($k = 2$) \\
+$13$ & $5$ & $19$ & $19 = W^*(13)$ & Lin~\cite[Theorem~1.2]{Lin2026} ($3\cdot 2^2 + 1$) \\
+$\mathbf{15}$ & $5$ & $23$ & $\mathbf{23} = W^*(15)$ & \textbf{Theorem~\ref{thm:small-orders}(1)} ($92$-edge witness) \\
+$17$ & $5$ & $27$ & $27 = W^*(17)$ & Lin~\cite[Theorem~1.2]{Lin2026} ($2^4 + 1$) \\
+$\mathbf{19}$ & $5$ & $31$ & $\mathbf{31} = W^*(19)$ & \textbf{Theorem~\ref{thm:small-orders}(1)} ($147$-edge witness) \\
+$\mathbf{21}$ & $5$ & $35$ & $\mathbf{34} = W^*(21) - 1$ & \textbf{Theorem~\ref{thm:small-orders}(2)} ($27$-node exact proof) \\
+$\mathbf{23}$ & $5$ & $39$ & $\mathbf{38} = W^*(23) - 1$ & \textbf{Theorem~\ref{thm:family}} ($k = 3$; $1$-node exact proof) \\
+$25$ & $6$ & $42$ & $42 = W^*(25)$ & Lin~\cite[Theorem~1.2]{Lin2026} ($3\cdot 2^3 + 1$) \\
+$\mathbf{27}$ & $6$ & $46$ & $\mathbf{46} = W^*(27)$ & \textbf{Theorem~\ref{thm:small-orders}(1)} ($319$-edge witness) \\
+$\mathbf{29}$ & $6$ & $50$ & $\mathbf{50} = W^*(29)$ & \textbf{Theorem~\ref{thm:small-orders}(1)} ($374$-edge witness) \\
+$\mathbf{31}$ & $6$ & $54$ & $\mathbf{54} = W^*(31)$ & \textbf{Theorem~\ref{thm:small-orders}(1)} ($427$-edge witness) \\
+$33$ & $6$ & $58$ & $58 = W^*(33)$ & Lin~\cite[Theorem~1.2]{Lin2026} ($2^5 + 1$) \\
+$\mathbf{35}$ & $6$ & $62$ & $\mathbf{62} = W^*(35)$ & \textbf{Theorem~\ref{thm:small-orders}(1)} ($562$-edge witness) \\
+\midrule
+$\mathbf{45}$ & $6$ & $82$ & $\mathbf{81} = W^*(45) - 1$ & \textbf{Theorem~\ref{thm:small-orders}(2)} ($534$-node exact proof) \\
+$\mathbf{47}$ & $6$ & $86$ & $\mathbf{85} = W^*(47) - 1$ & \textbf{Theorem~\ref{thm:family}} ($k = 4$; $2$-node exact proof) \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{remark}[Concurrent finite-order records and formalization boundary]\label{rem:provenance}
+During preparation of this note, an independent public formalization effort (\texttt{trureturing}~\cite{TruReturing2026}, dated December 6--8, 2026) posted finite single-order resolutions for $n \in \{15, 19, 21, 23\}$ ($M(15)=23$, $M(19)=31$ via a $152$-edge witness vs.\ our $147$-edge witness, $M(21)=34$, and $M(23)=38$). To our knowledge, the infinite obstruction family $M(3\cdot 2^k - 1) = 6\cdot 2^k - k - 7$ for all $k \ge 2$ (Theorem~\ref{thm:family}), the remaining orders $n \in \{27, 29, 31, 35\}$ completing $n \le 36$, and the non-family obstruction $M(45) = 81$ are new here. In our Lean~4 formalization (Section~\ref{sec:lean} and Table~\ref{tab:lean-interface}), the six attainment proofs of Theorem~\ref{thm:small-orders}(1) construct unconditional \texttt{SimpleGraph (Fin n)} colorings, while the upper-bound exclusions (\texttt{theorem1\_obstruction}, \texttt{obstruction\_order21}, \texttt{obstruction\_order45}) refute the discrete event-path constraint interface \nolinkurl{Events.EventPathData} obtained from~\cite[Lemma~2.1, Lemma~3.1, Theorem~3.4, and Theorem~11.1]{Lin2026}.
+\end{remark}
+
+\subsection*{Mechanism of Theorem~\ref{thm:family} in brief}
+In Lin's event-coordinate representation (\cite[Sections~2--3]{Lin2026}), ordering vertex color-interval starts and ends produces active sets of even size $2b_x$ and color counts $\lambda_x \ge 0$ at event coordinates $1 \le x < n$ ($\sum_{x=1}^{n-1}\lambda_x = w$), with deficit $\delta_x := 2 - \lambda_x$ and concave second difference $\Delta_b f(x) := 2f(x) - f(x - b) - f(x + b)$ obeying $\Delta_{b_x} U(x) \ge b_x$ and $U(x) \ge V_n(x)$. At $n = 3\cdot 2^k - 1$, comparing $V_n$ against the exact dyadic potential $V_N$ at $N = 3\cdot 2^k$ forces two simultaneous doubling chains: $b_{2^j} = 2^j$ ($1 \le j \le k$) from the left and $b_{n - 2^j} = 2^j$ ($1 \le j \le k - 1$) from the right. At $x = 2^k$ and $y = n - 2^{k-1}$, the half-widths overlap by $1$ ($y - x = 3\cdot 2^{k-1} - 1 < 3\cdot 2^{k-1} = b_x + b_y$), so Lin's window degree inequality forces $\sum_{i=x}^y \delta_i \ge 2$, whereas telescoping $\delta_i = \Delta_1 U(i)$ against the pinned chain endpoints permits $\sum_{i=x}^y \delta_i \le 1$.
+
+Our third result provides an independent sufficient mechanism for building $(2g + 1)$-vertex simple graphs with span $W(K_{2g}) + 2$ from pair-contracted multigraph packings via two-way detachment (Theorem~\ref{thm:small-orders}(1) does not depend on Theorem~\ref{thm:detachment}, as all six witness colorings are verified directly).
+
+\begin{theorem}[Triple-split detachment lemma]\label{thm:detachment}
+Let $g \ge 4$ and let $\mathcal{G}_g$ be the $(4g - 2)$-regular pair-contracted multigraph on $\{0, \dots, g - 1\}$ with $4$ parallel edges between every distinct pair and $1$ loop (contributing $2$ to degree) at each vertex. Suppose $\mathcal{G}_g$ admits an edge-disjoint packing of:
+\begin{enumerate}[label=(\arabic*),leftmargin=*]
+  \item $r := 2g - 2 - D(g)$ split spanning $2$-factors with nondecreasing cuts $1 = a_1 < 2 \le a_2 \le \dots \le a_r \le g - 1$ (where a split $2$-factor at cut $a$ has no edge joining $[0, a)$ to $[a, g)$);
+  \item a $2$-regular subgraph $M_L$ on $[0, g - 1)$;
+  \item a $2$-regular subgraph $M_R$ on $[2, g)$; and
+  \item a triangle $T$ on $\{0, 1, g - 1\}$.
+\end{enumerate}
+Then there exists a $(2g + 1)$-vertex simple graph admitting an interval $(W(K_{2g}) + 2)$-coloring. In particular, whenever $D(2g + 1) = D(2g)$, this yields $M(2g + 1) = W^*(2g + 1)$.
+\end{theorem}
+
+\section{Proof of Theorem~\ref{thm:family}: The Infinite Family \texorpdfstring{$n = 3 \cdot 2^k - 1$}{n = 3 * 2\textasciicircum k - 1}}
+\label{sec:family-proof}
+
+Throughout this section, for any function $f : \Z \to \R$ and integer step $b \ge 1$, we write the concave second difference as
+\[
+  \Delta_b f(x) := 2 f(x) - f(x - b) - f(x + b),
+\]
+and write $(z)_+ := \max(z, 0)$. Fix an integer $k \ge 2$, put $N := 3 \cdot 2^k$, and set $n := N - 1 = 3 \cdot 2^k - 1$. Then $q = \lceil \log_2 n \rceil = k + 2$ and $n < 3 \cdot 2^{q-2}$, so~\cite[Lemma~3.6]{Lin2026} gives $D(n) = k + 2$ and $W^*(n) = 2n - 2 - (k + 2) = 6 \cdot 2^k - k - 6$. Since~\cite[Theorem~1.2]{Lin2026} establishes $M(n) \ge W^*(n) - 1$, it suffices to prove that no $n$-vertex simple graph $G$ admits an interval $W^*(n)$-coloring.
+
+Suppose for contradiction that such a graph $G$ exists. Since $n - 1 = 3 \cdot 2^k - 2 > 2^{k+1}$ ($k \ge 2$), $D(n - 1) = k + 2 = D(n)$ and $W^*(n') \le W^*(n - 1) = W^*(n) - 2 < W^*(n)$ for all $2 \le n' < n$, so $G$ has no isolated vertices. By~\cite[Lemma~2.1, Lemma~3.1, Theorem~3.4, and Theorem~11.1]{Lin2026}, ordering vertices by interval start/end events yields integer capacities $(b_0, \dots, b_n)$ and nonnegative integer transition multiplicities $(\lambda_1, \dots, \lambda_{n-1})$ satisfying:
+\begin{itemize}[leftmargin=*,nosep]
+  \item $b_0 = b_n = 0$, $1 \le b_x \le \min(x, n - x)$ for $1 \le x < n$, and $|b_{x+1} - b_x| \le 1$ for $0 \le x < n$;
+  \item setting $\delta_x := 2 - \lambda_x \le 2$, $C(x) := \sum_{y=1}^{n-1} \delta_y (x - y)_+ \in \Z$, $H := C(n)$, and $U(x) := \frac{x}{n} H - C(x)$, we have $U(0) = U(n) = 0$, $U(1) + U(n - 1) = 2n - 2 - W^*(n) = D(n) = k + 2$, $\Delta_1 U(x) = \delta_x$, $\Delta_{b_x} U(x) \ge b_x$ ($1 \le x < n$), and $U(x) \ge V_n(x)$ for all $0 \le x \le n$;
+  \item whenever $1 \le x \le y \le n - 1$ satisfies $y - x < b_x + b_y$, we have $\sum_{i=x}^y \lambda_i \le \Delta(G) \le n - 1$.
+\end{itemize}
+Set $\alpha := \frac{k + 2}{2}$. Reversing colors ($t \mapsto W^*(n) + 1 - t$) reflects $x \mapsto n - x$ and swaps $U(1)$ with $U(n - 1)$, so we may assume $U(1) \le \alpha$. Put $\varepsilon := \alpha - U(1) \ge 0$ and define the left and right shifted potentials
+\[
+  Z(x) := U(x) + \varepsilon x = \alpha x - C(x), \qquad W(r) := Z(n - r) - Z(n) = U(n - r) - \varepsilon r = \alpha r - C_{\mathrm{rev}}(r)
+\]
+for $0 \le x, r \le n$, where $C_{\mathrm{rev}}(r) := \sum_{s=1}^{r-1} \delta_{n-s}(r - s) \in \Z$. Then:
+\begin{enumerate}[label=(P\arabic*),leftmargin=*]
+  \item $Z(0) = W(0) = 0$ and $Z(1) = W(1) = \alpha$;
+  \item $Z(x) \equiv \alpha x \pmod 1$ and $W(r) \equiv \alpha r \pmod 1$, so $\Delta_b Z(x), \Delta_b W(r) \in \Z$;
+  \item $\Delta_{b_x} Z(x) \ge b_x$ and $\Delta_{b_{n-r}} W(r) \ge b_{n-r}$ for $1 \le x, r < n$;
+  \item $Z(x) \ge V_n(x)$ and $W(r) \ge V_n(r) - \varepsilon r$ for $0 \le x, r \le n$.
+\end{enumerate}
+
+For $k \in \{2, 3, 4, 5, 6\}$, every finite rational inequality in Lemmas~\ref{lem:VN}--\ref{lem:chains} holds by exact rational evaluation (checked independently in \nolinkurl{verify_odd_interval_coloring.py} and inside the Lean~4 kernel in \nolinkurl{Dec2026Bounds.OddIntervalColoring}). We give the complete analytic proof for general $k$.
+
+\begin{lemma}[Comparison potential $V_N$]\label{lem:VN}
+For $N = 3 \cdot 2^k$ and every integer $x \ge 0$,
+\[
+  V_N(x) = \frac{1}{2} \sum_{t=0}^{k-1} 2^{-t} \dist(2^t x, N\Z) + \mathbf{1}_{\{3 \nmid x\}}.
+\]
+Moreover: (1) $V_N(x) \equiv \alpha x \pmod 1$ for all $x \in \Z$; (2) $V_N(2^j) = 2^{j-1}(k + 2 - j)$ for $0 \le j \le k$, and $V_N(2^{k+1}) = 2^k$; and (3) $\Delta_{2^s} V_N(2^j) = 2^s$ for all $1 \le j \le k$ and $0 \le s < j$.
+\end{lemma}
+
+\begin{proof}
+Expanding $\Tak(x/N) = \sum_{t=0}^{k-1} 2^{-t}\dist(2^t x/N, \Z) + 2^{-k}\Tak(x/3)$ and using $\Tak(x/3) = \frac{2}{3}\mathbf{1}_{\{3 \nmid x\}}$ yields the formula upon multiplying by $N/2 = 3 \cdot 2^{k-1}$.
+For~(1), $2^{t+1} \mid N$ implies $\dist(2^t x, N\Z) \equiv 2^t x \pmod{2^{t+1}}$, so each summand is $\equiv \frac{x}{2} \pmod 1$ and their sum over $0 \le t < k$ is $\equiv \frac{k}{2}x \equiv \alpha x \pmod 1$.
+For~(2), at $x = 2^j$ ($0 \le j \le k$), $\dist(2^{t+j}, N\Z)$ equals $2^{t+j}$ for $0 \le t < k - j$ and $2^k$ for $k - j \le t < k$, summing to $(k - j)2^{j-1} + (2^j - 1) + 1 = 2^{j-1}(k + 2 - j)$; symmetry $N - 2^{k+1} = 2^k$ gives $V_N(2^{k+1}) = V_N(2^k) = 2^k$.
+For~(3), put $d = j - s \ge 1$. For every $0 \le t < k - s$, the interval $[2^t(2^j - 2^s), 2^t(2^j + 2^s)]$ avoids interior multiples of $N/2$ and so $\dist(2^t \cdot, N\Z)$ is affine on $[2^j - 2^s, 2^j + 2^s]$. For $k - s \le t < k$, $2^t \cdot 2^j \equiv \pm 2^k \pmod N$, while one of $2^j \pm 2^s = 2^s(2^d \pm 1)$ is divisible by $3$ (contributing $0$) and the other is not (contributing $2^k$ at each $t \ge k - s$ and $1$ to $\mathbf{1}_{\{3\nmid\cdot\}}$), giving $\Delta_{2^s} V_N(2^j) = \frac{1}{2}\sum_{t=k-s}^{k-1} 2^{-t} \cdot 2^k + 1 = (2^s - 1) + 1 = 2^s$.
+\end{proof}
+
+\begin{lemma}[Uniform Takagi gap bound]\label{lem:gap}
+Define $g_k := 2^k - V_n(2^k)$. For every $k \ge 2$:
+\begin{enumerate}[label=(\arabic*),leftmargin=*]
+  \item $V_n(2^j) = V_N(2^j) - 2^{j-k} g_k$ for $0 \le j \le k$, $V_n(2^{k+1}) = 2^k - 2 g_k$, and $\varepsilon \le \alpha - V_n(1) = 2^{-k} g_k$.
+  \item $g_k < \frac{19}{48}$ for even $k \ge 2$, and $g_k < \frac{3}{8}$ for odd $k \ge 3$.
+\end{enumerate}
+\end{lemma}
+
+\begin{proof}
+(1) Applying $V_n(x) = \frac{x}{2} + \frac{1}{2}V_n(2x)$ ($0 \le x < n/2$) inductively at $x = 2^j$ ($0 \le j \le k$) gives $V_N(2^j) - V_n(2^j) = 2^{j-k} g_k$ and $V_n(2^{k+1}) = 2 V_n(2^k) - 2^k = 2^k - 2g_k$, with $\varepsilon = \alpha - U(1) \le V_N(1) - V_n(1) = 2^{-k} g_k$.
+
+(2) Write $\frac{2^k}{n} = \frac{1}{3} + \delta$ ($\delta = \frac{1}{3n}$) and $R := \lfloor k/2 \rfloor$. For $0 \le r < R$, $2^{2r+1}\delta < \frac{1}{6}$, so consecutive pairs $(2r, 2r+1)$ cancel $\pm\delta$ and yield $\Tak(2^k/n) = \frac{2}{3}(1 - 4^{-R}) + 4^{-R}\Tak(t)$ with $t = \frac{1}{3} + \frac{4^R}{3n}$, whence $g_k = \frac{1}{3} + \frac{n}{2}4^{-R}(\frac{2}{3} - \Tak(t))$. For even $k \ge 4$, $t \in (\frac{4}{9}, \frac{21}{47}] \subset [\frac{7}{16}, \frac{9}{20}]$, where the first six Takagi summands sum identically to $\frac{5}{8}$ (with strictly positive non-dyadic tail), giving $g_k < \frac{1}{3} + \frac{3}{2}(\frac{2}{3} - \frac{5}{8}) = \frac{19}{48}$ (and $g_2 = \frac{12}{31} < \frac{19}{48}$). For odd $k \ge 3$, $t \in (\frac{7}{18}, \frac{9}{23}] \subset [\frac{3}{8}, \frac{2}{5}]$, where the first four summands sum to $\frac{5}{8}$ and $u := 16t - 6 \in (\frac{2}{9}, \frac{6}{23}]$ satisfies $\Tak(u) > \frac{2}{9} + \frac{1}{2}\cdot\frac{4}{9} = \frac{4}{9}$, giving $\Tak(t) > \frac{5}{8} + \frac{1}{16}\cdot\frac{4}{9} = \frac{47}{72}$ and $g_k < \frac{1}{3} + 3(\frac{2}{3} - \frac{47}{72}) = \frac{3}{8}$.
+\end{proof}
+
+\begin{lemma}[Boros separation for non-power-of-$2$ steps]\label{lem:boros}
+For $1 \le c < 2^k$, set $\Phi_k(c) := c - \Delta_c V_n(2^k) = \sum_{s=0}^\infty 2^{-s}(d_n(2^s c) - d_n(2^{k+s}))_+$, using Lin's quantitative refinement (\cite[Lemma~3.2]{Lin2026}) of Boros's Takagi subadditivity inequality (\cite[Corollary~3.3]{Boros2008}), where $d_m(u) := \dist(u, m\Z)$. For every $k \ge 2$ and every $1 \le c < 2^k$ that is not a power of $2$: (1) if $c$ is odd and $c \ne 3$, $\Phi_k(c) > 2 g_k$; and (2) if $c$ is even, $\Phi_k(c) > 4 g_k$.
+\end{lemma}
+
+\begin{proof}
+Direct rational evaluation covers $k \le 4$; assume $k \ge 5$. For $0 \le s \le k - 1$, $d_n(2^{k+s}) = 2^k + \frac{(-1)^s 2^s - 1}{3}$. Choose the unique $r \ge 1$ with $2^k < u := 2^r c < 2^{k+1}$.
+
+If $c$ is even, $2^{r+1} \mid u$ gives $d_n(u) \ge 2^k + 2^{r+1} - 1$. Term $s = r$ gives $\ge \frac{7}{3} - \frac{2}{3}2^{-r} \ge 2 > 4g_k$ for odd $r$, and $\ge \frac{5}{3} - \frac{2}{3}2^{-r} \ge \frac{13}{8} > \frac{19}{12} > 4g_k$ for even $r \ge 4$. At $r = 2$, term $s = 2$ already gives $\ge \frac{3}{2} > 4g_k$ for odd $k \ge 5$; for even $k \ge 6$, $u \notin \{2^k+8, 2^{k+1}-8\}$ gives $\ge \frac{7}{2}$, $u = 2^k + 8$ gives $\frac{7}{4} > \frac{19}{12}$, and $u = 2^{k+1} - 8$ adds $\frac{24}{16} = \frac{3}{2}$ at $s = 4$ (as $2^4 c \equiv 2^{k+1} - 30 \pmod n$), totaling $\ge 3 > 4g_k$.
+
+If $c \ge 5$ is odd, $d_n(u) \ge 2^k + 2^r - 1$. When $u \notin \{2^k + 2^r, 2^{k+1} - 2^r\}$, term $s = r$ gives $\ge \frac{3}{2} > 2g_k$. When $u \in \{2^k + 2^r, 2^{k+1} - 2^r\}$, odd $r$ gives $\ge \frac{4}{3} - \frac{2}{3}2^{-r} \ge 1 > 2g_k$; even $r \le k - 3$ gives $\ge \frac{1}{2}$ at $s = r$ and $\ge \frac{1}{2}$ at $s = r + 2$, totaling $\ge 1 > 2g_k$; and $r = k - 2$ even ($k \ge 6$ even, $c \in \{5, 7\}$, where $d_n(2^{2k+1}) = \frac{2^k - 1}{3}$) combines $s = k - 2$ and $s = k + 1$ to give $\Phi_k(5) > 1 > \frac{19}{24}$ and $\Phi_k(7) \ge \frac{5}{8} + \frac{57}{192} = \frac{177}{192} > \frac{19}{24} > 2g_k$.
+\end{proof}
+
+\begin{lemma}[Power-of-$2$ steps via binary quotient-digit comparison against $V_N$]\label{lem:pow2}
+Let $1 \le j \le k$ and $0 \le s < j$, and write $\{y_{\mathrm{div}}, y_{\mathrm{ndiv}}\} = \{2^j - 2^s, 2^j + 2^s\}$ with $3 \mid y_{\mathrm{div}}$ and $3 \nmid y_{\mathrm{ndiv}}$. For all $k \ge 2$:
+\begin{enumerate}[label=(\arabic*),leftmargin=*]
+  \item $V_n(y_{\mathrm{div}}) > V_N(y_{\mathrm{div}})$ and $V_n(y_{\mathrm{ndiv}}) > V_N(y_{\mathrm{ndiv}}) - 1$.
+  \item If $j \le k - 1$, then $V_n(y_{\mathrm{ndiv}}) - \varepsilon y_{\mathrm{ndiv}} > V_N(y_{\mathrm{ndiv}}) - 1$; and unless $k$ is even and $(j, s) = (k - 1, 0)$, also $V_n(y_{\mathrm{div}}) - \varepsilon y_{\mathrm{div}} > V_N(y_{\mathrm{div}})$.
+\end{enumerate}
+\end{lemma}
+
+\begin{proof}
+Exact rational evaluation covers $k \le 6$; assume $k \ge 7$. Put $d = j - s \ge 1$ and write $V_n(y) - V_N(y) = H(y) + \tail(y) - \mathbf{1}_{\{3\nmid y\}}$, where
+\[
+  H(y) := \sum_{t=0}^{k-1} 2^{-(t+1)}\bigl(d_n(2^t y) - d_N(2^t y)\bigr), \qquad \tail(y) := \frac{n}{2^{k+1}}\Tak\!\left(\frac{2^k y}{n}\right).
+\]
+
+\emph{Part A ($y = y_{\mathrm{div}} = 3\ell$, $0 \le \ell < 2^k$).} For $0 \le t < k$, set $i := k - 1 - t$ ($N = 6 \cdot 2^t \cdot 2^i$), write $\ell = 2^i(2q + p) + r$ ($p \in \{0, 1\}$, $0 \le r < 2^i$, $0 \le q < 2^t$), and put $R := 3\cdot 2^t(2^i p + r)$. Then $2^t(3\ell) = qN + R = qn + (R + q)$ with $R + q < n$: for $p = 0$, $2(R + q) + 1 \le N$ places both remainders in $[0, N/2]$, giving $d_n - d_N = +q$; for $p = 1$, $2R \ge N$ places both in $[N/2, N)$, giving $d_n - d_N = -(q + 1)$. Thus $d_n(2^t(3\ell)) - d_N(2^t(3\ell)) = \tilde{\delta}(\lfloor \ell/2^i\rfloor)$ where $\tilde{\delta}(m) = m/2$ ($m$ even) and $-\lfloor m/2\rfloor - 1$ ($m$ odd), so $2^{k+1}H(3\ell) = F(k, \ell) := \sum_{i=0}^{k-1} 2^{i+1}\tilde{\delta}(\lfloor \ell/2^i\rfloor)$. Splitting off $i = 0$ gives $F(k+1, 2\ell) = 2F(k,\ell) + 2\ell$ and $F(k+1, 2\ell+1) = 2F(k,\ell) - 2\ell - 2$, whence $F(k+s, 2^s\ell) = 2^s(F(k,\ell) + s\ell)$. Defining $E_0 := 0, E_{m+1} := 4E_m + 1$ ($3E_m + 1 = 4^m$), induction gives $F(r + 2m, E_m) = -2E_m$ for all $r, m \ge 0$. Evaluating at $\ell = 2^s E_m$ ($d = 2m$) and $\ell = 2^s(2E_m + 1)$ ($d = 2m + 1$) yields the exact closed form
+\[
+  H(y_{\mathrm{div}}) = \begin{cases}
+    \dfrac{(s - 2) y_{\mathrm{div}}}{6 \cdot 2^k} & (d \text{ even}), \\[8pt]
+    \dfrac{(s - 3) y_{\mathrm{div}} + 3 \cdot 2^s}{6 \cdot 2^k} & (d \text{ odd}).
+  \end{cases}
+\]
+Writing $x := \frac{y_{\mathrm{div}}}{3n} \equiv \frac{2^k y_{\mathrm{div}}}{n} \pmod 1$ and $u := 2^m x$ with $m = k - j + 1$ (for $d = 1$) or $m = k - j + 2$ (for $d \ge 2$, using $\Tak(u) = \Tak(1-u)$ when $d = 3$ puts $u = \frac{N}{2n} \in (\frac{1}{2}, \frac{3}{5})$), we have $\Tak(x) = mx + 2^{-m}\Tak(u)$, with $\Tak(u) \ge \frac{1}{2}$ on $[\frac{1}{4}, \frac{1}{2}]$, $\Tak(u) \ge \frac{3}{2} - 2u$ on $[\frac{7}{16}, \frac{1}{2}]$, and $\Tak(u) \ge \frac{5}{8}$ on $[\frac{3}{8}, \frac{9}{20}]$. Direct substitution verifies $H(y_{\mathrm{div}}) + \tail(y_{\mathrm{div}}) > 0$ for all $j \le k$ and $> \varepsilon y_{\mathrm{div}}$ across all $j \le k - 1$ subcases except $(j, s) = (k - 1, 0)$ for even $k$.
+
+\emph{Part B ($y = y_{\mathrm{ndiv}}$).} Writing $2^t y_{\mathrm{ndiv}} = q_t N + e_t = q_t n + (e_t + q_t)$ with signed remainder $e_t \in (-N/2, N/2]$ ($k - j \le t < k$, $B := 2^k$), $k \ge 7$ ensures $q_t < B/4 \le \min(|e_t|, N/2 - |e_t|)$, so $d_n - d_N = \sgn(e_t)q_t$. Consecutive opposite-sign steps $(t, t+1)$ satisfy $q_{t+1} = 2q_t \pm 1$ and pair to $-2^{-(t+2)}$, giving $H(y_{\mathrm{ndiv}}) \ge -\frac{1}{3\cdot 2^{k-j}} - 2^{-k} q_{k-1}$, which is $\ge -\frac{7}{12}$ for $j \le k$ and $\ge -\frac{7}{24}$ for $j \le k - 1$. Meanwhile $\Tak(2^k y_{\mathrm{ndiv}}/n) \ge \frac{1}{2}$ gives $\tail(y_{\mathrm{ndiv}}) \ge \frac{n}{2^{k+2}} > 0.74$, yielding $H + \tail - 1 > -0.85 > -1$ for $j \le k$ and $H + \tail - 1 - \varepsilon y_{\mathrm{ndiv}} > -\frac{7}{24} + 0.74 - 1 - 0.25 > -0.81 > -1$ for $j \le k - 1$.
+\end{proof}
+
+\begin{lemma}[Doubling chains]\label{lem:chains}
+\leavevmode
+\begin{enumerate}[label=(\arabic*),leftmargin=*]
+  \item $Z(2^j) = V_N(2^j)$ for $0 \le j \le k$, $b_{2^j} = 2^j$ for $1 \le j \le k$, and $Z(2^{k+1}) = 2^k$.
+  \item $W(2^j) = V_N(2^j)$ and $b_{n - 2^j} = 2^j$ for $1 \le j \le k - 1$.
+\end{enumerate}
+\end{lemma}
+
+\begin{proof}
+(1) Induct on $j$: $Z(1) = \alpha = V_N(1)$, and $b_1 = 1$ gives $Z(2) \le 2Z(1) - 1 = V_N(2)$ while $Z(2) \ge V_n(2) > V_N(2) - 1$, forcing $Z(2) = V_N(2)$ by~(P2). Given $Z(2^j) = V_N(2^j)$ ($1 \le j \le k$), for any $1 \le b < 2^j$ put $c := 2^{k-j} b < 2^k$. If $c$ is not a power of $2$ and $c \ne 3$, Lemmas~\ref{lem:gap} and~\ref{lem:boros}(1) give $\Delta_b Z(2^j) - b \le 2^{j-k}(2g_k - \Phi_k(c)) < 0$. If $c = 3$ ($j = k, b = 3$), even $k$ gives $\Phi_k(3) \ge \frac{4}{3}(1 - 2^{-k}) \ge 1 > 2g_k$, while odd $k \ge 3$ gives $H(2^k \pm 3) + \tail(2^k \pm 3) - 1 > -1$, forcing $Z(2^k \pm 3) \ge V_N(2^k \pm 3)$ and $\Delta_3 Z(2^k) \le \Delta_3 V_N(2^k) = 2 < 3$. If $b = 2^s$, Lemmas~\ref{lem:VN}(3) and~\ref{lem:pow2}(1) with~(P2) force $\Delta_{2^s} Z(2^j) \le \Delta_{2^s} V_N(2^j) - 1 = 2^s - 1 < 2^s$. Hence~(P3) forces $b_{2^j} = 2^j$, so $Z(2^{j+1}) \le 2Z(2^j) - 2^j = V_N(2^{j+1})$, and $V_n(2^{j+1}) \ge V_N(2^{j+1}) - 2g_k > V_N(2^{j+1}) - 1$ forces $Z(2^{j+1}) = V_N(2^{j+1})$.
+
+(2) Similarly, $W(2) = V_N(2)$ by~(P2). Given $W(2^j) = V_N(2^j)$ ($1 \le j \le k - 1$), for $1 \le b < 2^j$ the scaled step $c = 2^{k-j} b$ is \emph{even}; Lemma~\ref{lem:boros}(2) ($\Phi_k(c) > 4g_k$) excludes non-powers of $2$, and Lemma~\ref{lem:pow2}(2) excludes $b = 2^s$ except when $k$ is even and $(j, s) = (k - 1, 0)$ ($r = 2^{k-1}, b = 1$). In that final case, put $A := W(r) = 3\cdot 2^{k-2}$: Lemma~\ref{lem:pow2} and~(P2) give $W(r - 1) \ge A - 1$, $W(r + 1) \ge A$, and $W(r + 2) \ge A + 1$. If $b_{n-r} = 1$, then $\Delta_1 W(r) \ge 1$ forces $W(r + 1) = A$ and $b_{n-(r+1)} \in \{1, 2\}$, while $\Delta_1 W(r + 2) \le 2$ gives $W(r + 3) \ge 2(A + 1) - A - 2 = A$; then $\Delta_1 W(r + 1) \le -1 < 1$ and $\Delta_2 W(r + 1) \le 1 < 2$, contradicting~(P3) at $r + 1$. Thus $b_{n - 2^j} = 2^j$ for all $1 \le j \le k - 1$.
+\end{proof}
+
+\begin{proof}[Completion of the proof of Theorem~\ref{thm:family}]
+Apply~\cite[Theorem~11.1]{Lin2026} to $[x, y] := [2^k, n - 2^{k-1}]$. By Lemma~\ref{lem:chains}, $b_x = 2^k$ and $b_y = 2^{k-1}$, so $y - x = 3\cdot 2^{k-1} - 1 < 3\cdot 2^{k-1} = b_x + b_y$. Hence $\sum_{i=x}^y \lambda_i \le n - 1 = 3\cdot 2^k - 2$, and since $y - x + 1 = 3\cdot 2^{k-1}$,
+\[
+  \sum_{i=x}^y \delta_i = 2(y - x + 1) - \sum_{i=x}^y \lambda_i \ge 3 \cdot 2^k - (3 \cdot 2^k - 2) = 2.
+\]
+On the other hand, telescoping $\delta_i = \Delta_1 Z(i)$ yields $\sum_{i=x}^y \delta_i = (Z(2^k) - Z(2^k - 1)) + (W(2^{k-1}) - W(2^{k-1} - 1))$. By Lemma~\ref{lem:pow2} and~(P2), for even $k$ ($3 \mid (2^k - 1)$, $3 \nmid (2^{k-1} - 1)$) we have $Z(2^k - 1) \ge 2^k$ and $W(2^{k-1} - 1) \ge 3\cdot 2^{k-2} - 1$, bounding the sum by $0 + 1 = 1$; for odd $k$ ($3 \nmid (2^k - 1)$, $3 \mid (2^{k-1} - 1)$) we have $Z(2^k - 1) \ge 2^k - \frac{1}{2}$ and $W(2^{k-1} - 1) \ge 3\cdot 2^{k-2} - \frac{1}{2}$, bounding the sum by $\frac{1}{2} + \frac{1}{2} = 1$. In both parities, $2 \le \sum_{i=x}^y \delta_i \le 1$, a contradiction.
+\end{proof}
+
+\section{Proof of Theorem~\ref{thm:small-orders}: Witnesses and Finite Exclusions}
+\label{sec:small-orders}
+
+\begin{proof}[Proof of Theorem~\ref{thm:small-orders}]
+(1) Explicit edge-colored simple graphs on $\{0, \dots, n - 1\}$ using every color in $\{1, \dots, W^*(n)\}$ are given in the companion file \nolinkurl{witnesses_odd_colorings.json} with $(n, W^*(n), |E|) \in \{(15, 23, 92),\allowbreak (19, 31, 147),\allowbreak (27, 46, 319),\allowbreak (29, 50, 374),\allowbreak (31, 54, 427),\allowbreak (35, 62, 562)\}$. Direct exact-integer inspection (both in \nolinkurl{verify_odd_interval_coloring.py} and in Lean~4 as \nolinkurl{theorem2_witnesses}) verifies graph simplicity, edge-coloring properness, color surjectivity onto $\{1, \dots, W^*(n)\}$, and contiguity of the incident color set at every vertex. Combined with~\cite[Theorem~1.1]{Lin2026} ($W(G) \le W^*(n)$), this gives $M(n) = W^*(n)$ for all six orders.
+
+(2) For $n \in \{21, 45\}$, we exclude the candidate upper-bound spans $W^*(21) = 35$ and $W^*(45) = 82$. Since $D(n) = D(n - 1)$ ($5$ for $n = 21$; $6$ for $n = 45$), any $n$-vertex simple graph with an interval $W^*(n)$-coloring is isolate-free and produces integer sequences $(b_0, \dots, b_n)$ and $(C(0), \dots, C(n))$ satisfying:
+\begin{itemize}[leftmargin=*,nosep]
+  \item $b_0 = b_n = 0$, $1 \le b_x \le \min(x, n - x)$ ($1 \le x < n$), and $|b_{x+1} - b_x| \le 1$;
+  \item $C(0) = C(1) = 0$ (after color-reversal orientation $H = C(n) \in [\lceil n V_n(1)\rceil, \lfloor n D(n)/2\rfloor]$), $C(n - 1) = H - D(n)$, and $-(n - 1)W^*(n) \le C(x) \le \lfloor \frac{x H}{n} - V_n(x)\rfloor$;
+  \item $C(x - 1) + C(x + 1) - 2 C(x) \le 2$ and $C(x - b_x) + C(x + b_x) - 2 C(x) \ge b_x$ ($1 \le x < n$);
+  \item $(C(y + 1) - C(y)) - (C(x) - C(x - 1)) \ge 2(y - x + 1) - \min(n - 1, y - x + b_x + b_y - 1)$ whenever $1 \le x \le y \le n - 1$ and $y - x < b_x + b_y$ (\cite[Theorem~11.1]{Lin2026}).
+\end{itemize}
+Exact rational evaluation of $\lfloor \frac{x H}{n} - V_n(x)\rfloor$ combined with exhaustive zero-float interval propagation and branch-and-bound---branching on each oriented root height $H \in \{50, 51, 52\}$ at $n = 21$ ($H \in \{133, 134, 135\}$ at $n = 45$) and bisecting the narrowest unfixed $(b_x, C(x))$ domain until propagation produces an empty integer interval $[\underline{C}(x), \overline{C}(x)]$ or $[\underline{b}_x, \overline{b}_x]$ at every leaf---refutes span $35$ at $n = 21$ in $27$ nodes and span $82$ at $n = 45$ in $534$ nodes (checked both by \nolinkurl{verify_odd_interval_coloring.py} and as explicit Lean~4 kernel proof terms \nolinkurl{obstruction_order21} and \nolinkurl{obstruction_order45}). Combined with~\cite[Theorem~1.2]{Lin2026} ($M(n) \ge W^*(n) - 1$), this proves $M(21) = 34$ and $M(45) = 81$.
+\end{proof}
+
+\section{Proof of Theorem~\ref{thm:detachment}: Triple-Split Detachment}
+\label{sec:detachment}
+
+\begin{proof}[Proof of Theorem~\ref{thm:detachment}]
+Since $g \ge 4$, $D(g) \in [2, g - 2]$ and $r = 2g - 2 - D(g) \ge 2$. Every $v \in [0, g)$ has degree $2r + 4$ in the packed subgraphs (1)--(4), leaving a $2u$-regular residual multigraph ($u := D(g) - 1 \ge 1$), which decomposes into $u$ spanning $2$-factors $U_1, \dots, U_u$ via Euler orientation and Hall's theorem (\cite[Lemma~4.2]{Lin2026}). Applying sequential two-way detachment to split each $v \in [0, g)$ into $P_v := \{2v + 1, 2v + 2\} \subseteq \{1, \dots, 2g\}$ detaches $\mathcal{G}_g$ into $K_{2g}$ so that the $r$ split $2$-factors become split $1$-factors on $\{1,\dots,2a_i\} \sqcup \{2a_i + 1,\dots,2g\}$, $U_1,\dots,U_u$ become full $1$-factors, $M_L$ becomes a perfect matching on $\{1,\dots,2g-2\}$, $M_R$ becomes a perfect matching on $\{5,\dots,2g\}$, and $T$ becomes a $3$-edge matching $(1,3), (2,2g), (4,2g-1)$ after relabeling within $P_0, P_1, P_{g-1}$.
+
+Deleting $(2, 2g)$ and $(4, 2g - 1)$, adding vertex $0$ with edges $(0,1), (0,2), (0,3)$, and assigning consecutive colors $1, \dots, w$ ($w = 2r + u + 4 = W(K_{2g}) + 2$) in the order:
+$\{(0,1)\}$; $\{(1,2), (0,3)\}$; $\{(0,2), (1,3)\}$; prefixes of cuts $a_2 \le \dots \le a_r$; $M_L$; $U_1, \dots, U_u$; suffix of $a_1 = 1$; suffixes with $a_i = 2$ followed by $M_R$; and suffixes with $a_i \ge 3$ in nondecreasing order produces nonempty matchings in which vertex $0$ has active interval $[1, 3]$ (exiting as vertex $4$ enters at color $4$) and the active sets on $\{1, \dots, 2g\}$ grow monotonically through $U_1, \dots, U_u$ and shrink monotonically thereafter. Hence every vertex receives a contiguous color interval.
+\end{proof}
+
+\section{Lean~4 Formal Verification, Reproducibility, and Open Questions}
+\label{sec:lean}
+
+The witnesses and event-path obstructions of Theorems~\ref{thm:family} and~\ref{thm:small-orders} are formalized in Lean~4 (\texttt{v4.36.0}, Mathlib \texttt{fc4f59e5}) under \nolinkurl{Dec2026Bounds.OddIntervalColoring} ($80$ Lean modules, $1{,}227$ theorem declarations, zero \texttt{sorry}, zero \nolinkurl{native_decide}, and standard axioms \texttt{[propext, Classical.choice, Quot.sound]} verified via \texttt{\#guard\_msgs in \#print axioms} in \nolinkurl{lean/Verify.lean}):
+\begin{enumerate}[leftmargin=*,nosep]
+  \item \textbf{Certified simple-graph witnesses (\nolinkurl{Witness.lean}, \nolinkurl{WitnessExamples.lean}, \nolinkurl{Span.lean}):} \nolinkurl{theorem2_witnesses} and \nolinkurl{theorem2_takagi_span} construct explicit \texttt{SimpleGraph (Fin n)} colorings ($1{,}921$ edges across $n \in \{15, 19, 27, 29, 31, 35\}$) and prove symmetry, properness, surjectivity onto $\{1,\dots,W^*(n)\}$, and \nolinkurl{Finset.Icc} spectrum contiguity, matching the infinite-series definition $2n - 2 - \lceil n\Tak(1/n)\rceil$ (\texttt{takagiSpan n}).
+  \item \textbf{All-$k \ge 2$ obstruction family (\nolinkurl{Potential.lean}, \nolinkurl{Boros.lean}, \nolinkurl{PartA.lean}, \nolinkurl{PartB.lean}, \nolinkurl{TheoremOne.lean}):} \nolinkurl{Potential.takagi} defines the untruncated real Takagi series via \texttt{tsum}, and \nolinkurl{theorem1_obstruction} refutes \nolinkurl{Events.EventPathData} at span $W^*(3\cdot 2^k - 1)$ for all $k \ge 2$.
+  \item \textbf{Proof-term finite replay:} Theorems \nolinkurl{obstruction_order21} and \nolinkurl{obstruction_order45} (in \texttt{FiniteReplay.lean}, \texttt{Obstruction21.lean}, and \texttt{Obstruction45.lean}) compile all $27 + 534 = 561$ propagation and branching nodes into explicit Lean kernel proof terms without \nolinkurl{native_decide}.
+\end{enumerate}
+
+\subsection*{Interface transparency and reproduction}
+Table~\ref{tab:lean-interface} records the exact interface between our Lean~4 declarations and the cited results of Lin~\cite{Lin2026}. Companion Lean~4 sources, witness JSON data, and the standalone Python verifier are publicly archived at \url{https://github.com/Aargau/odd-interval-edge-coloring}. From the repository root, all machine checks run via:
+\begin{verbatim}
+lake -d lean build Dec2026Bounds Verify
+python verifiers/verify_odd_interval_coloring.py
+\end{verbatim}
+
+\begin{table}[ht]
+\centering
+\caption{Correspondence between Lean~4 declarations in \texttt{Dec2026Bounds.\allowbreak OddIntervalColoring} and cited graph-to-potential reductions in Lin~\cite{Lin2026}.}\label{tab:lean-interface}
+\footnotesize
+\begin{tabular}{@{}>{\raggedright\arraybackslash}p{0.33\textwidth}>{\raggedright\arraybackslash}p{0.37\textwidth}>{\raggedright\arraybackslash}p{0.24\textwidth}@{}}
+\toprule
+Lean~4 Component / Hypothesis & Formalized Statement & Upstream Reduction in~\cite{Lin2026} \\
+\midrule
+\nolinkurl{theorem2_witnesses}, \nolinkurl{theorem2_takagi_span} & Unconditional \texttt{SimpleGraph (Fin n)} $W^*(n)$-colorings & \cite[Thm.~1.1]{Lin2026} ($W(G) \le W^*(n)$) \\
+\nolinkurl{EventPathData} ($b_0=b_n=0$, $1 \le b_x$, $|b_{x+1}-b_x|\le 1$) & Isolate-free refined event path at span $W^*(n)$ & \cite[Lem.~2.1, Lem.~3.6]{Lin2026} \\
+\nolinkurl{EventPathData} ($2H \le n D(n)$, $C(n-1)=H-D(n)$) & Color-reversal orientation $U(1) \le D(n)/2$ & \cite[\S3]{Lin2026} ($t \mapsto w+1-t$) \\
+\nolinkurl{EventPathData} ($\Delta_1 C \le 2$, $\Delta_{b_x} C \ge b_x$, $U \ge V_n$) & Multiplicity, triangular capacity, Takagi bound & \cite[Lem.~2.2, Lem.~3.1, Thm.~3.4]{Lin2026} \\
+\nolinkurl{EventPathData} ($y - x < b_x + b_y$ window sum) & Overlapping-window degree bound $\le n - 1$ & \cite[Thm.~11.1]{Lin2026} \\
+\nolinkurl{theorem1_obstruction}, \nolinkurl{obstruction_order21}, \nolinkurl{obstruction_order45} & Refutation of \nolinkurl{EventPathData} $\implies M(n)=W^*(n)-1$ & \cite[Thm.~1.2]{Lin2026} ($M(n) \ge W^*(n)-1$) \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection*{Open questions}
+Two natural problems remain for odd orders $n \ge 37$: (i) resolving $M(n) \in \{W^*(n) - 1, W^*(n)\}$ for the four remaining odd orders $n \in \{37, 39, 41, 43\}$ below $45$; and (ii) determining whether $n = 21$ and $n = 45$ belong to further infinite dyadic obstruction families (such as $n = 3 \cdot 2^k - 3$ or alternating binary patterns) analogous to Theorem~\ref{thm:family}.
+
+\section{AI Contributions and Workflow}
+\label{sec:ai-contributions}
+
+Following the workflow transparency standard of~\cite[Section~11]{Lin2026}, we document the roles of the human author and the AI systems used in developing this note:
+\begin{itemize}[leftmargin=*,nosep]
+  \item \textbf{Human direction and responsibility (Justin Bronder):} Directed the verification and Lean~4 formalization workflow after an autonomous problem-selection pass chose~\cite{Lin2026} (mandating zero-float exact certificates and a zero-\texttt{sorry}, zero-\nolinkurl{native_decide} Lean~4 kernel proof), audited the specification boundary against~\cite{Lin2026}, reviewed the manuscript, and takes sole responsibility for all claims and any remaining errors.
+  \item \textbf{Discovery, proof construction, and Python verification (Google Gemini Carbon and Neon):} Discovered the $n = 3\cdot 2^k - 1$ family and the $n = 21, 45$ obstructions, constructed the six witness colorings in \texttt{witnesses\_odd\_colorings.json}, proved Theorems~\ref{thm:family}--\ref{thm:detachment}, and implemented the standalone zero-float verifier \texttt{verify\_odd\_interval\_coloring.py}.
+  \item \textbf{Lean~4 formalization and cross-model auditing (OpenAI Astra~6.2 / \texttt{gpt-6.2-astra} and Anthropic Claude Mythos~5.2):} Formalized \texttt{Dec2026Bounds.OddIntervalColoring} ($80$ Lean~4 modules, including the signed binary quotient-digit recursion in \texttt{PartA.lean} adopted in Lemma~\ref{lem:pow2}) and conducted independent blind specification and proof audits.
+\end{itemize}
+
+\begin{thebibliography}{9}
+
+\bibitem{AsratianKamalian1987}
+A.~S.~Asratian and R.~R.~Kamalian,
+\emph{Interval colorings of edges of a multigraph},
+Appl.\ Math.\ \textbf{5} (1987), Erevan State Univ., 25--34 (in Russian).
+
+\bibitem{AsratianKamalian1994}
+A.~S.~Asratian and R.~R.~Kamalian,
+\emph{Investigation on interval edge-colorings of graphs},
+J.\ Combin.\ Theory Ser.\ B \textbf{62} (1994), no.~1, 34--43.
+
+\bibitem{Boros2008}
+Z.~Boros,
+\emph{An inequality for the Takagi function},
+Math.\ Inequal.\ Appl.\ \textbf{11} (2008), no.~4, 757--765.
+
+\bibitem{GKM2001}
+K.~Giaro, M.~Kubale, and M.~Ma{\l}afiejski,
+\emph{Consecutive colorings of the edges of general graphs},
+Discrete Math.\ \textbf{236} (2001), no.~1--3, 131--143.
+
+\bibitem{Kamalian1990}
+R.~R.~Kamalian,
+\emph{Interval Edge Colorings of Graphs},
+Doctoral Thesis, Institute of Mathematics, Siberian Branch of the USSR Academy of Sciences, Novosibirsk, 1990 (in Russian).
+
+\bibitem{KhachatrianPetrosyan2016}
+H.~H.~Khachatrian and P.~A.~Petrosyan,
+\emph{Interval edge-colorings of complete graphs},
+Discrete Math.\ \textbf{339} (2016), no.~9, 2249--2262.
+
+\bibitem{Lin2026}
+Y.-C.~Lin,
+\emph{The Takagi function and the maximum span of interval edge-colorings},
+preprint, \href{https://arxiv.org/abs/2612.05310}{arXiv:2612.05310v1} [\texttt{math.CO}] (December 2026).
+
+\bibitem{TruReturing2026}
+The Omega Institute (\texttt{trureturing}),
+\emph{Maximum spans of interval edge colorings at orders $15$, $19$ and $21$}, and \emph{Lin's equality question at order $23$},
+public formalization dossiers, \url{https://the-omega-institute.github.io/trureturing-mdbook/Library/EdgeLabeling/lin2026takagi.html} and \url{https://www.trureturing.org/research/lin-2026-interval-edge-coloring-order-23/} (December 6--8, 2026).
+
+\end{thebibliography}
+
+\end{document}
